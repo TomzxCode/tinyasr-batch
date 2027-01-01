@@ -412,6 +412,12 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+.job-stats {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Settings form */
 .form-grid {
   display: grid;

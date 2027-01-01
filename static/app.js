@@ -54,6 +54,36 @@ function formatSecs(secs) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function formatElapsed(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0.0s";
+  if (seconds < 0.05) return "<0.1s";
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  return `${m}m ${s}s`;
+}
+
+function formatSpeed(multiplier) {
+  if (!Number.isFinite(multiplier) || multiplier <= 0) return "";
+  const value = multiplier >= 100 ? multiplier.toFixed(0) : multiplier.toFixed(1);
+  return `${value.replace(/\.0$/, "")}x`;
+}
+
+function jobTimingText(job) {
+  if (job.status !== "done" || !job.started_at || !job.finished_at) return "";
+  const elapsed = (job.finished_at - job.started_at) / 1000;
+  if (!Number.isFinite(elapsed) || elapsed < 0) return "";
+  let text = `Took ${formatElapsed(elapsed)}`;
+  if (job.duration_secs > 0 && elapsed > 0) {
+    const speed = formatSpeed(job.duration_secs / elapsed);
+    if (speed) text += ` · ${speed} realtime`;
+  }
+  return text;
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -205,6 +235,8 @@ function renderQueue(state) {
     } else if (job.status === "queued") {
       card.append(el("div", "job-path", "Waiting for a worker..."));
     } else if (job.status === "done") {
+      const timing = jobTimingText(job);
+      if (timing) card.append(el("div", "job-stats", timing));
       if (job.outputs && job.outputs.length) {
         const outs = el("div", "outputs");
         for (const out of job.outputs) outs.append(el("span", "output-chip", out));
