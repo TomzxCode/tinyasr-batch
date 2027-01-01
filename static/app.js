@@ -101,6 +101,7 @@ function renderConfigForm(state) {
   }
   beamSelect.value = String(cfg.beam);
   $("workers").value = String(cfg.workers);
+  $("threads").value = String(cfg.threads ?? 1);
   $("cue-max-chars").value = String(cfg.cue_max_chars);
   $("cue-max-secs").value = String(cfg.cue_max_secs);
 }
@@ -118,6 +119,7 @@ function readConfigForm() {
     language: $("language").value,
     beam: Number($("beam").value),
     workers: Number($("workers").value),
+    threads: Number($("threads").value),
     cue_max_chars: Number($("cue-max-chars").value),
     cue_max_secs: Number($("cue-max-secs").value),
   };

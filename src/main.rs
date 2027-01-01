@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
+use std::sync::RwLock as StdRwLock;
 use std::sync::atomic::AtomicUsize;
 
 use anyhow::{Context, Result, bail};
@@ -45,6 +46,9 @@ struct Cli {
     /// Number of files transcribed in parallel
     #[arg(long)]
     workers: Option<usize>,
+    /// Threads TinyASR uses inside one file transcription (raise with --workers 1 for one long file)
+    #[arg(long)]
+    threads: Option<usize>,
     /// Default output directory (empty writes beside each source file)
     #[arg(long)]
     output_dir: Option<String>,
@@ -147,6 +151,7 @@ async fn main() -> Result<()> {
                 .unwrap_or(2)
                 .clamp(1, 32)
         }),
+        threads: cli.threads.unwrap_or(1),
         beam: cli.beam.unwrap_or(4),
         output_dir: cli.output_dir.clone().unwrap_or_default(),
         language,
@@ -154,7 +159,13 @@ async fn main() -> Result<()> {
     };
     cfg.validate(&languages, lid.is_some())
         .map_err(|e| anyhow::anyhow!(e))?;
+    models.set_threads(cfg.threads);
 
+    let model_paths = server::ModelPaths {
+        pack_path: prepared.pack_path.clone(),
+        vad_path: prepared.vad_path.clone(),
+        para_path: prepared.para_path.clone(),
+    };
     let files = scan::scan(&root);
     let info = server::ModelInfo {
         pack: prepared.pack.clone(),
@@ -164,9 +175,11 @@ async fn main() -> Result<()> {
     };
     let summary_languages = info.languages.join(", ");
     let summary_workers = cfg.workers;
+    let summary_threads = cfg.threads;
     let state = Arc::new(server::AppState {
         root: root.clone(),
-        models: Arc::new(models),
+        models: StdRwLock::new(Arc::new(models)),
+        model_paths,
         lid,
         info,
         config: StdMutex::new(cfg),
@@ -183,7 +196,7 @@ async fn main() -> Result<()> {
     println!("TinyASR Batch listening on http://{addr}");
     println!("Directory: {}", root.display());
     println!("Model pack: {} ({})", prepared.pack, summary_languages);
-    println!("Workers: {summary_workers}");
+    println!("Workers: {summary_workers} (threads per file: {summary_threads})");
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

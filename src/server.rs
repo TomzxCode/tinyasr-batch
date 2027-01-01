@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, Query, State};
@@ -26,15 +26,38 @@ pub struct ModelInfo {
     pub models_dir: String,
 }
 
+#[derive(Clone)]
+pub struct ModelPaths {
+    pub pack_path: PathBuf,
+    pub vad_path: PathBuf,
+    pub para_path: Option<PathBuf>,
+}
+
 pub struct AppState {
     pub root: PathBuf,
-    pub models: Arc<Models>,
+    pub models: RwLock<Arc<Models>>,
+    pub model_paths: ModelPaths,
     pub lid: Option<Arc<tinyasr::lid::Model>>,
     pub info: ModelInfo,
     pub config: Mutex<Config>,
     pub queue: Mutex<Queue>,
     pub files: Mutex<Vec<MediaFile>>,
     pub active: AtomicUsize,
+}
+
+pub fn load_models(paths: &ModelPaths, threads: usize) -> Result<Models, String> {
+    let mut models = Models::load_file(&paths.pack_path, &paths.vad_path)
+        .map_err(|e| format!("loading TinyASR models: {e}"))?;
+    if let Some(para) = &paths.para_path
+        && let Err(e) = models.set_para_file(Some(para))
+    {
+        eprintln!(
+            "Warning: could not load paragraph model {}: {e}",
+            para.display()
+        );
+    }
+    models.set_threads(threads);
+    Ok(models)
 }
 
 #[derive(Default)]
@@ -205,7 +228,21 @@ async fn put_config(
 ) -> Result<Json<Config>, ApiError> {
     cfg.validate(&state.info.languages, state.lid.is_some())
         .map_err(ApiError::bad)?;
+    let threads_changed = state.config.lock().unwrap().threads != cfg.threads;
+    let new_models = if threads_changed {
+        let paths = state.model_paths.clone();
+        let threads = cfg.threads;
+        let loaded = tokio::task::spawn_blocking(move || load_models(&paths, threads))
+            .await
+            .map_err(|e| ApiError::bad(format!("loading models: {e}")))?;
+        Some(loaded.map_err(ApiError::bad)?)
+    } else {
+        None
+    };
     *state.config.lock().unwrap() = cfg.clone();
+    if let Some(models) = new_models {
+        *state.models.write().unwrap() = Arc::new(models);
+    }
     schedule(&state);
     Ok(Json(cfg))
 }
@@ -456,6 +493,7 @@ fn run_job(
     cancel: &Arc<AtomicBool>,
 ) -> Result<JobOutcome, String> {
     let source = state.root.join(rel_path);
+    let models = state.models.read().unwrap().clone();
     let duration = probe_duration(&source);
     if let Some(d) = duration {
         update_job(state, job_id, |job| job.duration_secs = d);
@@ -515,7 +553,7 @@ fn run_job(
     let mut cancelled = false;
 
     if !auto {
-        let t = Transcription::new(state.models.as_ref(), &cfg.language, cfg.beam)?;
+        let t = Transcription::new(models.as_ref(), &cfg.language, cfg.beam)?;
         detected_lang = t.lang().to_string();
         let lang_for_job = detected_lang.clone();
         update_job(state, job_id, |job| job.language = Some(lang_for_job));
@@ -568,7 +606,7 @@ fn run_job(
                 continue;
             }
             let lang = detect_language(state, &buffered, &fallback_lang);
-            let t = Transcription::new(state.models.as_ref(), &lang, cfg.beam)?;
+            let t = Transcription::new(models.as_ref(), &lang, cfg.beam)?;
             detected_lang = t.lang().to_string();
             let lang_for_job = detected_lang.clone();
             update_job(state, job_id, |job| job.language = Some(lang_for_job));
@@ -626,7 +664,7 @@ fn run_job(
         } else {
             fallback_lang.clone()
         };
-        let mut t = Transcription::new(state.models.as_ref(), &lang, cfg.beam)?;
+        let mut t = Transcription::new(models.as_ref(), &lang, cfg.beam)?;
         detected_lang = t.lang().to_string();
         let lang_for_job = detected_lang.clone();
         update_job(state, job_id, |job| job.language = Some(lang_for_job));

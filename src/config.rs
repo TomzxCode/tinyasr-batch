@@ -38,6 +38,8 @@ pub struct Config {
     pub language: String,
     pub beam: usize,
     pub workers: usize,
+    /// Threads TinyASR uses inside one file transcription (1 disables internal threading).
+    pub threads: usize,
     /// Maximum characters per subtitle line (cues wrap to two lines).
     pub cue_max_chars: usize,
     /// Maximum duration of one subtitle cue, in seconds.
@@ -52,6 +54,7 @@ impl Default for Config {
             language: "en".to_string(),
             beam: 4,
             workers: 1,
+            threads: 1,
             cue_max_chars: 42,
             cue_max_secs: 7.0,
         }
@@ -83,11 +86,33 @@ impl Config {
         if self.workers == 0 {
             return Err("Workers must be at least 1".to_string());
         }
+        if self.threads == 0 {
+            return Err("Threads must be at least 1".to_string());
+        }
         self.beam = self.beam.clamp(1, 8);
         self.workers = self.workers.clamp(1, 64);
+        self.threads = self.threads.clamp(1, 64);
         self.cue_max_chars = self.cue_max_chars.clamp(10, 120);
         self.cue_max_secs = self.cue_max_secs.clamp(1.0, 30.0);
         self.output_dir = self.output_dir.trim().to_string();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_clamps_threads_and_rejects_zero() {
+        let langs = vec!["en".to_string()];
+        let mut cfg = Config {
+            threads: 0,
+            ..Config::default()
+        };
+        assert!(cfg.validate(&langs, false).is_err());
+        cfg.threads = 100;
+        cfg.validate(&langs, false).unwrap();
+        assert_eq!(cfg.threads, 64);
     }
 }

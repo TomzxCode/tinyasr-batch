@@ -33,6 +33,7 @@ Requires `ffmpeg` and `ffprobe` on `PATH` for decoding and duration probing.
 | `--pack <NAME>` | Force a model pack (for example `en-ru-uk`, `fr-de`, `zh`) |
 | `--models-dir <DIR>` | Model cache directory |
 | `--workers <N>` | Files transcribed in parallel (default: available CPU threads) |
+| `--threads <N>` | Threads TinyASR uses inside one file transcription (default 1) |
 | `--beam <N>` | Default decoding beam width (default 4) |
 | `--output-dir <DIR>` | Default output directory (empty writes beside each source) |
 | `--no-download` | Fail instead of downloading missing models |
@@ -50,6 +51,8 @@ Each job writes the formats enabled in the UI:
 - Timestamped Markdown (`.md`, one timestamped block per paragraph)
 
 When the output folder is empty, files are written beside their source. A relative output folder resolves inside the scanned directory and mirrors its subfolders. Subtitle line width and cue duration are configurable.
+
+For a single long file, set `workers` to 1 and raise `threads` to the number of CPU cores you want TinyASR to use (or pass `--workers 1 --threads 4`). For many files, keep `threads` at 1 and let `workers` process files in parallel. Beam 1 is the fastest decoding mode. Always run a release build (`cargo build --release` or a released binary); debug builds are much slower.
 
 ## How it works
 

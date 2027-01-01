@@ -1,6 +1,6 @@
 [package]
 name = "tinyasr-batch"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Local web UI and batch queue for transcribing directories with TinyASR"
 license = "MIT"
