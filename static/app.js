@@ -196,6 +196,12 @@ function renderQueue(state) {
       }
       row.append(el("span", "progress-meta", metaText));
       card.append(row);
+      const tail = (job.tail || "").trim();
+      if (tail) {
+        const tailEl = el("div", "job-tail", `… ${tail}`);
+        tailEl.title = "Most recently decoded words";
+        card.append(tailEl);
+      }
     } else if (job.status === "queued") {
       card.append(el("div", "job-path", "Waiting for a worker..."));
     } else if (job.status === "done") {

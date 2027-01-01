@@ -88,6 +88,7 @@ pub struct Job {
     pub error: Option<String>,
     pub outputs: Vec<String>,
     pub language: Option<String>,
+    pub tail: String,
     pub added_at: u64,
     pub started_at: Option<u64>,
     pub finished_at: Option<u64>,
@@ -346,6 +347,7 @@ async fn enqueue(
                 error: None,
                 outputs: Vec::new(),
                 language: None,
+                tail: String::new(),
                 added_at: now_ms(),
                 started_at: None,
                 finished_at: None,
@@ -410,6 +412,7 @@ fn schedule(state: &Arc<AppState>) {
                 job.position_secs = 0.0;
                 job.outputs.clear();
                 job.language = None;
+                job.tail.clear();
                 launched.push((job.id, job.path.clone(), job.cancel.clone()));
                 state.active.fetch_add(1, Ordering::SeqCst);
                 slots -= 1;
@@ -570,7 +573,6 @@ fn run_job(
     let mut trans: Option<Transcription<'_>> = None;
     let mut buffered: Vec<f32> = Vec::new();
     let mut detected_lang = fallback_lang.clone();
-    let mut chunk_count: usize = 0;
     let mut cancelled = false;
 
     if !auto {
@@ -611,7 +613,6 @@ fn run_job(
         if samples.is_empty() {
             continue;
         }
-        chunk_count += 1;
 
         if trans.is_none() && auto {
             buffered.extend_from_slice(&samples);
@@ -640,11 +641,13 @@ fn run_job(
                     break;
                 }
                 let pos = Transcription::position(t);
+                let tail = render::tail(&words, 10);
                 update_job(state, job_id, |job| {
                     job.position_secs = pos;
                     if job.duration_secs > 0.0 {
                         job.progress = (pos / job.duration_secs).clamp(0.0, 1.0);
                     }
+                    job.tail = tail;
                 });
             }
             buffered.clear();
@@ -658,15 +661,15 @@ fn run_job(
                 cancelled = true;
                 break;
             }
-            if chunk_count.is_multiple_of(2) {
-                let pos = Transcription::position(t);
-                update_job(state, job_id, |job| {
-                    job.position_secs = pos;
-                    if job.duration_secs > 0.0 {
-                        job.progress = (pos / job.duration_secs).clamp(0.0, 1.0);
-                    }
-                });
-            }
+            let pos = Transcription::position(t);
+            let tail = render::tail(&words, 10);
+            update_job(state, job_id, |job| {
+                job.position_secs = pos;
+                if job.duration_secs > 0.0 {
+                    job.progress = (pos / job.duration_secs).clamp(0.0, 1.0);
+                }
+                job.tail = tail;
+            });
         }
     }
 

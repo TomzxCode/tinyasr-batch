@@ -240,6 +240,28 @@ struct WordLine<'a> {
     join: bool,
 }
 
+pub fn tail(words: &[Word], max_words: usize) -> String {
+    if max_words == 0 {
+        return String::new();
+    }
+    let mut selected: Vec<&Word> = Vec::with_capacity(max_words);
+    for w in words.iter().rev() {
+        if is_break(w) || w.text.trim().is_empty() {
+            continue;
+        }
+        selected.push(w);
+        if selected.len() == max_words {
+            break;
+        }
+    }
+    selected.reverse();
+    let mut out = String::new();
+    for w in selected {
+        append_word(&mut out, w);
+    }
+    out
+}
+
 pub fn render_jsonl(words: &[Word]) -> String {
     let mut out = String::new();
     for w in words {
@@ -395,6 +417,32 @@ mod tests {
         assert_eq!(cues.len(), 2);
         assert_eq!(cues[0].text, "One two");
         assert_eq!(cues[1].text, "three");
+    }
+
+    #[test]
+    fn tail_returns_last_words_with_punctuation() {
+        let words = vec![
+            w("one", 0.0, 1.0, false),
+            w("two", 1.0, 2.0, false),
+            w(",", 2.0, 2.0, true),
+            w("three", 2.0, 3.0, false),
+            w("four", 3.0, 4.0, false),
+            w("five", 4.0, 5.0, false),
+            w("six", 5.0, 6.0, false),
+            w("seven", 6.0, 7.0, false),
+            w("eight", 7.0, 8.0, false),
+            w("nine", 8.0, 9.0, false),
+            w("ten", 9.0, 10.0, false),
+            w("\n", 10.0, 10.0, true),
+            w("eleven", 10.0, 11.0, false),
+            w("twelve", 11.0, 12.0, false),
+        ];
+        assert_eq!(
+            tail(&words, 10),
+            "three four five six seven eight nine ten eleven twelve"
+        );
+        assert_eq!(tail(&words, 2), "eleven twelve");
+        assert_eq!(tail(&[], 10), "");
     }
 
     #[test]

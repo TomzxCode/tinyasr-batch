@@ -405,6 +405,13 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+.job-tail {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 /* Settings form */
 .form-grid {
   display: grid;
