@@ -108,11 +108,9 @@ fn wrap_text(words: &[&Word], max_chars: usize) -> String {
             && w.text
                 .chars()
                 .all(|c| !c.is_alphanumeric() && !c.is_whitespace());
-        if attaches {
-            if let Some(last) = units.last_mut() {
-                last.0.push_str(&w.text);
-                continue;
-            }
+        if attaches && let Some(last) = units.last_mut() {
+            last.0.push_str(&w.text);
+            continue;
         }
         units.push((w.text.clone(), w.join));
     }

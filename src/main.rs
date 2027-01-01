@@ -83,13 +83,13 @@ async fn main() -> Result<()> {
     let mut models = Models::load_file(&prepared.pack_path, &prepared.vad_path).map_err(|e| {
         anyhow::anyhow!("loading TinyASR models from {}: {e}", models_dir.display())
     })?;
-    if let Some(para) = &prepared.para_path {
-        if let Err(e) = models.set_para_file(Some(para)) {
-            eprintln!(
-                "Warning: could not load paragraph model {}: {e}",
-                para.display()
-            );
-        }
+    if let Some(para) = &prepared.para_path
+        && let Err(e) = models.set_para_file(Some(para))
+    {
+        eprintln!(
+            "Warning: could not load paragraph model {}: {e}",
+            para.display()
+        );
     }
     let languages: Vec<String> = models.langs().into_iter().map(|s| s.to_string()).collect();
     if languages.is_empty() {
@@ -118,20 +118,7 @@ async fn main() -> Result<()> {
         None => None,
     };
 
-    let mut cfg = Config::default();
-    cfg.workers = cli.workers.unwrap_or_else(|| {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(2)
-            .clamp(1, 32)
-    });
-    if let Some(beam) = cli.beam {
-        cfg.beam = beam;
-    }
-    if let Some(out) = &cli.output_dir {
-        cfg.output_dir = out.clone();
-    }
-    cfg.language = match cli.language.as_deref() {
+    let language = match cli.language.as_deref() {
         Some("auto") => {
             if lid.is_some() {
                 "auto".to_string()
@@ -152,6 +139,18 @@ async fn main() -> Result<()> {
             ),
         },
         None => pick_default_language(&languages),
+    };
+    let mut cfg = Config {
+        workers: cli.workers.unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(2)
+                .clamp(1, 32)
+        }),
+        beam: cli.beam.unwrap_or(4),
+        output_dir: cli.output_dir.clone().unwrap_or_default(),
+        language,
+        ..Config::default()
     };
     cfg.validate(&languages, lid.is_some())
         .map_err(|e| anyhow::anyhow!(e))?;

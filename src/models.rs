@@ -58,15 +58,15 @@ pub struct PreparedModels {
 }
 
 pub fn default_models_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-        if !xdg.trim().is_empty() {
-            return PathBuf::from(xdg).join("tinyasr-batch/models");
-        }
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
+        && !xdg.trim().is_empty()
+    {
+        return PathBuf::from(xdg).join("tinyasr-batch/models");
     }
-    if let Ok(home) = std::env::var("HOME") {
-        if !home.trim().is_empty() {
-            return PathBuf::from(home).join(".local/share/tinyasr-batch/models");
-        }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.trim().is_empty()
+    {
+        return PathBuf::from(home).join(".local/share/tinyasr-batch/models");
     }
     PathBuf::from("models")
 }
@@ -132,10 +132,11 @@ pub fn ensure_models(models_dir: &Path, pack: &str, download: bool) -> Result<Pr
 
 fn ensure_model_file(models_dir: &Path, file_name: &str, download: bool) -> Result<PathBuf> {
     let dest = models_dir.join(file_name);
-    if let Ok(meta) = fs::metadata(&dest) {
-        if meta.is_file() && meta.len() > 0 {
-            return Ok(dest);
-        }
+    if let Ok(meta) = fs::metadata(&dest)
+        && meta.is_file()
+        && meta.len() > 0
+    {
+        return Ok(dest);
     }
     if !download {
         bail!(

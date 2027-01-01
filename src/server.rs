@@ -432,6 +432,12 @@ fn probe_duration(path: &FsPath) -> Option<f32> {
         .filter(|d| d.is_finite() && *d > 0.0)
 }
 
+fn drain_pieces(t: &mut Transcription<'_>, words: &mut Vec<Word>) {
+    for piece in t.by_ref() {
+        words.extend(piece);
+    }
+}
+
 fn detect_language(state: &AppState, audio: &[f32], fallback: &str) -> String {
     if let Some(lid) = &state.lid {
         let langs: Vec<&str> = state.info.languages.iter().map(|s| s.as_str()).collect();
@@ -571,9 +577,7 @@ fn run_job(
             trans = Some(t);
             if let Some(t) = trans.as_mut() {
                 t.push(&buffered);
-                while let Some(piece) = t.next() {
-                    words.extend(piece);
-                }
+                drain_pieces(t, &mut words);
                 if cancel.load(Ordering::SeqCst) {
                     cancelled = true;
                     break;
@@ -592,14 +596,12 @@ fn run_job(
 
         if let Some(t) = trans.as_mut() {
             t.push(&samples);
-            while let Some(piece) = t.next() {
-                words.extend(piece);
-            }
+            drain_pieces(t, &mut words);
             if cancel.load(Ordering::SeqCst) {
                 cancelled = true;
                 break;
             }
-            if chunk_count % 2 == 0 {
+            if chunk_count.is_multiple_of(2) {
                 let pos = Transcription::position(t);
                 update_job(state, job_id, |job| {
                     job.position_secs = pos;
@@ -632,17 +634,13 @@ fn run_job(
         update_job(state, job_id, |job| job.language = Some(lang_for_job));
         if !buffered.is_empty() {
             t.push(&buffered);
-            while let Some(piece) = t.next() {
-                words.extend(piece);
-            }
+            drain_pieces(&mut t, &mut words);
         }
         trans = Some(t);
     }
     if let Some(t) = trans.as_mut() {
         t.finish();
-        while let Some(piece) = t.next() {
-            words.extend(piece);
-        }
+        drain_pieces(t, &mut words);
     }
 
     let status = child
