@@ -2,6 +2,12 @@
 
 A Rust CLI that points at a local directory, serves a small web UI, and transcribes the selected audio and video files with [TinyASR](https://github.com/dkaraush/tinyasr).
 
+![TinyASR Batch workbench](docs/screenshots/main.png)
+
+The queue shows every job's status, progress, last decoded words, and completion speed:
+
+![TinyASR Batch queue](docs/screenshots/queue.png)
+
 ## What it does
 
 - Scans a directory recursively for media files and lets you pick which ones to queue.
