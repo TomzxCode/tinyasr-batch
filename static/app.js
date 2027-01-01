@@ -4,6 +4,18 @@ let latestState = null;
 let allFiles = [];
 let selected = new Set();
 let filterText = "";
+const seenDoneIds = new Set();
+
+function noteDoneJobs(state) {
+  let foundNew = false;
+  for (const job of state.queue || []) {
+    if (job.status === "done" && !seenDoneIds.has(job.id)) {
+      seenDoneIds.add(job.id);
+      foundNew = true;
+    }
+  }
+  return foundNew;
+}
 
 async function api(path, options) {
   const res = await fetch(path, options);
@@ -207,6 +219,9 @@ async function refreshState() {
     const state = await api("/api/state");
     renderHeader(state);
     renderQueue(state);
+    if (noteDoneJobs(state)) {
+      await loadFiles(false);
+    }
   } catch (err) {
     $("queue-summary").textContent = `Connection error: ${err.message}`;
   }
@@ -226,6 +241,7 @@ async function saveConfig() {
       renderConfigForm({ ...latestState, config: cfg });
       renderQueue(latestState);
     }
+    await loadFiles(false);
     showConfigMessage("Settings saved.", "ok");
   } catch (err) {
     showConfigMessage(err.message, "err");
@@ -282,8 +298,9 @@ function renderFiles() {
   const visible = visibleFiles();
 
   const totalSelected = selected.size;
+  const processedCount = allFiles.filter((f) => f.processed).length;
   $("files-summary").textContent = allFiles.length
-    ? `${allFiles.length} media file${allFiles.length === 1 ? "" : "s"} found${totalSelected ? ` · ${totalSelected} selected` : ""}`
+    ? `${allFiles.length} media file${allFiles.length === 1 ? "" : "s"} found${processedCount ? ` · ${processedCount} processed` : ""}${totalSelected ? ` · ${totalSelected} selected` : ""}`
     : "No supported audio or video files found in this directory.";
 
   if (visible.length === 0) {
@@ -306,13 +323,19 @@ function renderFiles() {
     row.append(checkbox);
 
     const info = el("div", "file-info");
-    info.append(el("div", "file-name", file.name));
+    const nameLine = el("div", "file-name");
+    nameLine.append(el("span", null, file.name));
+    if (file.processed) {
+      nameLine.append(el("span", "pill done", "Processed"));
+    }
+    info.append(nameLine);
     if (file.path !== file.name) {
       info.append(el("div", "file-path", file.path));
     }
     row.append(info);
     row.append(el("span", "file-size", formatBytes(file.size)));
     if (selected.has(file.path)) row.classList.add("selected");
+    if (file.processed) row.classList.add("processed");
     list.append(row);
   }
   updateSelectionUi();
@@ -376,6 +399,7 @@ async function init() {
     renderHeader(state);
     renderConfigForm(state);
     renderQueue(state);
+    noteDoneJobs(state);
     await loadFiles(false);
   } catch (err) {
     $("root-path").textContent = `Could not reach server: ${err.message}`;

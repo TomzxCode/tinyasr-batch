@@ -105,9 +105,17 @@ struct StateResponse {
 }
 
 #[derive(Serialize)]
+struct FileView {
+    path: String,
+    name: String,
+    size: u64,
+    processed: bool,
+}
+
+#[derive(Serialize)]
 struct FilesResponse {
     root: String,
-    files: Vec<MediaFile>,
+    files: Vec<FileView>,
 }
 
 struct ApiError {
@@ -215,10 +223,23 @@ async fn get_files(
             .map_err(|e| ApiError::bad(format!("scanning directory: {e}")))?;
         *state.files.lock().unwrap() = files;
     }
+    let cfg = state.config.lock().unwrap().clone();
     let files = state.files.lock().unwrap().clone();
+    let views = files
+        .into_iter()
+        .map(|file| {
+            let processed = is_processed(&state.root, &file.path, &cfg);
+            FileView {
+                path: file.path,
+                name: file.name,
+                size: file.size,
+                processed,
+            }
+        })
+        .collect();
     Ok(Json(FilesResponse {
         root: state.root.display().to_string(),
-        files,
+        files: views,
     }))
 }
 
@@ -704,34 +725,66 @@ fn run_job(
     })
 }
 
+fn output_dir_for(
+    root: &FsPath,
+    rel_path: &str,
+    cfg: &Config,
+) -> Result<(PathBuf, String), String> {
+    let source = root.join(rel_path);
+    let stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "invalid file name".to_string())?
+        .to_string();
+    let rel = FsPath::new(rel_path);
+    let parent_rel = rel.parent().unwrap_or_else(|| FsPath::new(""));
+    let out_dir = if cfg.output_dir.is_empty() {
+        source
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| root.to_path_buf())
+    } else {
+        let base = PathBuf::from(&cfg.output_dir);
+        let base = if base.is_absolute() {
+            base
+        } else {
+            root.join(base)
+        };
+        base.join(parent_rel)
+    };
+    Ok((out_dir, stem))
+}
+
+fn output_paths(root: &FsPath, rel_path: &str, cfg: &Config) -> Vec<PathBuf> {
+    let Ok((out_dir, stem)) = output_dir_for(root, rel_path, cfg) else {
+        return Vec::new();
+    };
+    let formats: [(bool, &str); 5] = [
+        (cfg.formats.text, "txt"),
+        (cfg.formats.srt, "srt"),
+        (cfg.formats.vtt, "vtt"),
+        (cfg.formats.jsonl, "jsonl"),
+        (cfg.formats.markdown, "md"),
+    ];
+    formats
+        .into_iter()
+        .filter(|(enabled, _)| *enabled)
+        .map(|(_, ext)| out_dir.join(format!("{stem}.{ext}")))
+        .collect()
+}
+
+fn is_processed(root: &FsPath, rel_path: &str, cfg: &Config) -> bool {
+    let paths = output_paths(root, rel_path, cfg);
+    !paths.is_empty() && paths.iter().all(|path| path.is_file())
+}
+
 fn write_outputs(
     state: &AppState,
     rel_path: &str,
     cfg: &Config,
     words: &[Word],
 ) -> Result<Vec<String>, String> {
-    let source = state.root.join(rel_path);
-    let rel = FsPath::new(rel_path);
-    let stem = source
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| "invalid file name".to_string())?
-        .to_string();
-    let parent_rel = rel.parent().unwrap_or_else(|| FsPath::new(""));
-    let out_dir = if cfg.output_dir.is_empty() {
-        source
-            .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| state.root.clone())
-    } else {
-        let base = PathBuf::from(&cfg.output_dir);
-        let base = if base.is_absolute() {
-            base
-        } else {
-            state.root.join(base)
-        };
-        base.join(parent_rel)
-    };
+    let (out_dir, stem) = output_dir_for(&state.root, rel_path, cfg)?;
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| format!("creating output directory {}: {e}", out_dir.display()))?;
     let rendered = render::render_all(words, &cfg.formats, cfg.cue_max_chars, cfg.cue_max_secs);
@@ -771,5 +824,43 @@ mod tests {
             clean_rel("./sub/./clip.mp3").unwrap(),
             PathBuf::from("sub/clip.mp3")
         );
+    }
+
+    #[test]
+    fn output_paths_only_enabled_formats_and_mirror_subfolders() {
+        let mut cfg = Config {
+            output_dir: "out".to_string(),
+            ..Default::default()
+        };
+        cfg.formats.srt = true;
+        cfg.formats.vtt = false;
+        let paths = output_paths(FsPath::new("/media"), "sub/talk.mp3", &cfg);
+        assert_eq!(
+            paths,
+            vec![
+                PathBuf::from("/media/out/sub/talk.txt"),
+                PathBuf::from("/media/out/sub/talk.srt"),
+            ]
+        );
+    }
+
+    #[test]
+    fn processed_requires_every_configured_output() {
+        let dir = std::env::temp_dir().join(format!("tinyasr-batch-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        std::fs::write(dir.join("clip.wav"), b"x").unwrap();
+        let mut cfg = Config {
+            output_dir: "out".to_string(),
+            ..Default::default()
+        };
+        assert!(!is_processed(&dir, "clip.wav", &cfg));
+        std::fs::write(dir.join("out/clip.txt"), "x").unwrap();
+        assert!(!is_processed(&dir, "clip.wav", &cfg));
+        std::fs::write(dir.join("out/clip.srt"), "x").unwrap();
+        assert!(is_processed(&dir, "clip.wav", &cfg));
+        cfg.formats.vtt = true;
+        assert!(!is_processed(&dir, "clip.wav", &cfg));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

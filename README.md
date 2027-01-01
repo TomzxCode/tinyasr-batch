@@ -5,6 +5,7 @@ A Rust CLI that points at a local directory, serves a small web UI, and transcri
 ## What it does
 
 - Scans a directory recursively for media files and lets you pick which ones to queue.
+- Marks files as **Processed** when every enabled output file already exists for them.
 - Shows a live queue of queued, running, finished, and failed jobs with progress.
 - Lets you remove queued files and cancel a file that is currently being processed.
 - Lets you configure output formats and transcription settings in the UI.
